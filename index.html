@@ -157,6 +157,15 @@
   .p-note { font-size: 13.5px; color: var(--ink-soft); margin-top: 6px; line-height: 1.45; }
   .cat-label { font-size: 13px; font-weight: 800; text-transform: uppercase; letter-spacing: 1px; color: var(--ink-soft); margin: 22px 0 4px; }
 
+  .mode-banner { font-size: 13px; text-align: center; color: var(--ink-soft); background: rgba(217, 164, 65, 0.1); border-radius: 10px; padding: 8px 12px; margin: 4px 0 14px; line-height: 1.4; }
+  .mic-state { text-align: center; padding: 34px 0 20px; }
+  .mic-pulse { font-size: 56px; animation: micpulse 1s ease-in-out infinite; }
+  @keyframes micpulse { 0%, 100% { transform: scale(1); opacity: 0.65; } 50% { transform: scale(1.16); opacity: 1; } }
+  .heard { text-align: center; margin: 4px 0 12px; color: var(--ink-soft); font-size: 15px; }
+  .heard .geo { color: var(--wine); }
+  .selfgrade { display: flex; gap: 10px; margin-top: 6px; }
+  .selfgrade .btn { flex: 1; }
+
   .num-row { display: flex; align-items: center; gap: 14px; }
   .num-digit { flex: none; width: 48px; height: 48px; display: flex; align-items: center; justify-content: center; font-size: 22px; font-weight: 800; color: var(--gold); background: rgba(217, 164, 65, 0.12); border-radius: 12px; }
   .num-body { flex: 1; min-width: 0; }
@@ -826,8 +835,10 @@ function renderPhrases() {
     <h1>Phrases · ფრაზები</h1>
     <p class="sub">Your survival kit — plus the three-line routine that wins every Georgian dinner table.</p>
     <button class="btn wide gold" onclick="go(renderPhraseQuiz)">Practice these →</button>
+    <button class="btn wide" onclick="go(renderSpeakQuiz)">🎤 Say it →</button>
     ${sections}
     <button class="btn wide gold" onclick="go(renderPhraseQuiz)">Practice these →</button>
+    <button class="btn wide" onclick="go(renderSpeakQuiz)">🎤 Say it →</button>
   `;
 }
 
@@ -878,6 +889,189 @@ function renderPhraseQuiz() {
       passNote: "Ready to test it live? Try the Supra dialogue from the home screen.",
     }),
   });
+}
+
+/* ---------------- Speaking practice ---------------- */
+
+const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+
+function normGeo(s) {
+  return (s || "").toLowerCase().replace(/[’'`.,!?…\s]/g, "");
+}
+
+function editDistance(a, b) {
+  const m = a.length, n = b.length;
+  if (!m) { return n; }
+  if (!n) { return m; }
+  let prev = Array.from({ length: n + 1 }, (_, j) => j);
+  for (let i = 1; i <= m; i++) {
+    const cur = [i];
+    for (let j = 1; j <= n; j++) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + cost);
+    }
+    prev = cur;
+  }
+  return prev[n];
+}
+
+function speechMatches(target, alternatives) {
+  const t = normGeo(target);
+  const tol = Math.max(1, Math.floor(t.length * 0.25));
+  return alternatives.some(alt => {
+    const h = normGeo(alt);
+    return h && (h === t || editDistance(h, t) <= tol);
+  });
+}
+
+function micErrMsg(err) {
+  if (err === "not-allowed" || err === "service-not-allowed") { return "Mic access is blocked — allow the microphone, or use “Show answer”."; }
+  if (err === "no-speech") { return "Didn't catch that — tap the mic and try again."; }
+  if (err === "network") { return "Speech needs internet and it's unavailable right now — use “Show answer”."; }
+  return "Couldn't hear you clearly — try again, or use “Show answer”."; }
+
+function renderSpeakQuiz() {
+  const pool = shuffle(PHRASES.filter(p => !p.listen)).slice(0, 10);
+  let canSpeak = !!SpeechRec;
+  let activeRec = null;
+  const state = { i: 0, correct: 0, phase: "ask", heard: null, good: null, err: null };
+
+  function stopRec() {
+    if (activeRec) { try { activeRec.abort(); } catch (e) { /* ignore */ } activeRec = null; }
+  }
+
+  function next() {
+    stopRec();
+    state.i++;
+    if (state.i >= pool.length) {
+      renderComplete(state.correct, pool.length, {
+        againName: "renderSpeakQuiz",
+        passTitle: "Speaking practice done!",
+        passNote: "Your mouth is learning — repetition is everything. Run it again, or take The Bit live in the Supra dialogue.",
+      });
+      return;
+    }
+    state.phase = "ask"; state.heard = null; state.good = null; state.err = null;
+    render();
+  }
+
+  function record(good) {
+    if (good) { state.correct++; addXP(10); }
+    bumpStrength(pool[state.i].id, good);
+  }
+
+  function startListening() {
+    stopRec();
+    state.phase = "listening"; state.err = null; render();
+    const rec = new SpeechRec();
+    activeRec = rec;
+    rec.lang = "ka-GE";
+    rec.interimResults = false;
+    rec.maxAlternatives = 5;
+    let got = false;
+    rec.onresult = (e) => {
+      got = true;
+      const res = e.results[0];
+      const alts = [];
+      for (let k = 0; k < res.length; k++) { alts.push(res[k].transcript); }
+      const p = pool[state.i];
+      state.heard = alts[0] || "";
+      state.good = speechMatches(p.geo, alts);
+      state.phase = "done";
+      record(state.good);
+      render();
+    };
+    rec.onerror = (e) => {
+      if (e.error === "language-not-supported") {
+        canSpeak = false; state.err = null;
+      } else {
+        state.err = e.error || "error";
+      }
+      state.phase = "ask"; activeRec = null; render();
+    };
+    rec.onend = () => {
+      if (!got && state.phase === "listening") {
+        state.err = "no-speech"; state.phase = "ask"; activeRec = null; render();
+      }
+    };
+    try { rec.start(); } catch (e) { state.err = "error"; state.phase = "ask"; activeRec = null; render(); }
+  }
+
+  function render() {
+    const p = pool[state.i];
+    const pct = Math.round(100 * state.i / pool.length);
+    let body = "";
+
+    if (state.phase === "listening") {
+      body = `<div class="mic-state"><div class="mic-pulse">🎤</div><div class="sub">Listening… say it in Georgian</div></div>`;
+    } else if (state.phase === "done" && state.good === null) {
+      body = `
+        <div class="feedback">Here it is — grade yourself:</div>
+        <div class="card">
+          <div class="phrase-row">
+            <span class="p-geo geo">${esc(p.geo)}</span>
+            ${speakBtn("P_" + p.id, p.geo)}
+            <span class="p-tr">${esc(p.tr)}</span>
+          </div>
+        </div>
+        <div class="selfgrade">
+          <button class="btn" id="sg-miss">Missed it ✗</button>
+          <button class="btn gold" id="sg-nail">Nailed it ✓</button>
+        </div>`;
+    } else if (state.phase === "done") {
+      const verdict = state.good
+        ? `<div class="feedback good">${sample(["დიახ! Nailed it.", "სწორია! (correct!)", "კარგია! +10 ⚡"], 1)[0]}</div>`
+        : `<div class="feedback bad">Not quite — here's the target:</div>`;
+      const heardLine = canSpeak && state.heard !== null
+        ? `<div class="heard">I heard: <b class="geo">${esc(state.heard || "—")}</b></div>` : "";
+      body = `
+        ${verdict}
+        ${heardLine}
+        <div class="card">
+          <div class="phrase-row">
+            <span class="p-geo geo">${esc(p.geo)}</span>
+            ${speakBtn("P_" + p.id, p.geo)}
+            <span class="p-tr">${esc(p.tr)}</span>
+          </div>
+        </div>
+        <button class="btn wide gold" id="next-btn">${state.i === pool.length - 1 ? "Finish →" : "Continue →"}</button>`;
+    } else {
+      const errLine = state.err ? `<div class="feedback bad">${esc(micErrMsg(state.err))}</div>` : "";
+      body = canSpeak
+        ? `${errLine}
+           <button class="btn wide gold" id="mic-btn">🎤 Tap and speak</button>
+           <button class="btn wide ghost" id="reveal-btn">Skip · show answer</button>`
+        : `<button class="btn wide gold" id="reveal-btn">Show answer</button>`;
+    }
+
+    const banner = state.i === 0 && state.phase === "ask" && !state.err
+      ? `<div class="mode-banner">${canSpeak ? "🎤 Speak mode — your browser can hear you. Needs internet." : "📖 Self-grade mode — this browser can't listen, so grade yourself honestly."}</div>`
+      : "";
+
+    app.innerHTML = `
+      <span class="backlink" onclick="go(renderPhrases)">‹ Quit</span>
+      <div class="progressbar"><div style="width:${pct}%"></div></div>
+      ${banner}
+      <div class="q-prompt">
+        <div class="ask">Say this in Georgian:</div>
+        <div class="big phrase">“${esc(p.en)}”</div>
+      </div>
+      ${body}
+    `;
+
+    const mic = document.getElementById("mic-btn");
+    if (mic) { mic.addEventListener("click", startListening); }
+    const reveal = document.getElementById("reveal-btn");
+    if (reveal) { reveal.addEventListener("click", () => { stopRec(); state.phase = "done"; state.good = null; state.heard = null; render(); }); }
+    const nextBtn = document.getElementById("next-btn");
+    if (nextBtn) { nextBtn.addEventListener("click", next); }
+    const nail = document.getElementById("sg-nail");
+    if (nail) { nail.addEventListener("click", () => { record(true); next(); }); }
+    const miss = document.getElementById("sg-miss");
+    if (miss) { miss.addEventListener("click", () => { record(false); next(); }); }
+  }
+
+  render();
 }
 
 /* ---------------- Numbers section ---------------- */
