@@ -54,18 +54,6 @@ PHRASES = {
     "thanks": "მადლობა",
     "welcome": "არაფრის",
     "excuseme": "უკაცრავად",
-    "num1": "ერთი",
-    "num2": "ორი",
-    "num3": "სამი",
-    "num4": "ოთხი",
-    "num5": "ხუთი",
-    "num6": "ექვსი",
-    "num7": "შვიდი",
-    "num8": "რვა",
-    "num9": "ცხრა",
-    "num10": "ათი",
-    "num20": "ოცი",
-    "num100": "ასი",
     "howmuch": "რა ღირს?",
     "bathroom": "სად არის ტუალეტი?",
     "dontunderstand": "ვერ გავიგე",
@@ -79,6 +67,21 @@ PHRASES = {
     "eyeswater": "თვალს წყალი დაალევინა",
     "learning": "ვსწავლობ ქართულს, მაგრამ ჯერ კარგად არ ვიცი",
     "bullshit": "სისულელეა!",
+}
+
+NUMBERS = {
+    "num1": "ერთი",
+    "num2": "ორი",
+    "num3": "სამი",
+    "num4": "ოთხი",
+    "num5": "ხუთი",
+    "num6": "ექვსი",
+    "num7": "შვიდი",
+    "num8": "რვა",
+    "num9": "ცხრა",
+    "num10": "ათი",
+    "num20": "ოცი",
+    "num100": "ასი",
 }
 
 # What you HEAR (their reply) and Giorgi's dialogue lines use the male voice.
@@ -99,6 +102,8 @@ def build_manifest():
         manifest[f"W_{lid}"] = (EKA, word)
     for pid, text in PHRASES.items():
         manifest[f"P_{pid}"] = (EKA, text)
+    for nid, text in NUMBERS.items():
+        manifest[f"N_{nid}"] = (EKA, text)
     for key, text in GIORGI_LINES.items():
         manifest[key] = (GIORGI, text)
     return manifest
