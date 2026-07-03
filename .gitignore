@@ -1,2 +1,4 @@
 audio/
 .gstack/
+
+.DS_Store
